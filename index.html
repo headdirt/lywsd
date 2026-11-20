@@ -4,10 +4,14 @@
   <meta charset="utf-8">
   <title>LYWSD02 Tool</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Set time, units, and comfort range, and read sensor data from a Xiaomi LYWSD02MMC clock over Web Bluetooth.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:,">
   <style>
     :root {
       --accent: #0e7490;
       --accent-hover: #155e75;
+      --on-accent: #fff;
       --bg: #fff;
       --bg-soft: #f8fafc;
       --border: #e2e8f0;
@@ -21,6 +25,7 @@
       :root {
         --accent: #22d3ee;
         --accent-hover: #67e8f9;
+        --on-accent: #0f172a;
         --bg: #0f172a;
         --bg-soft: #1e293b;
         --border: #334155;
@@ -110,7 +115,7 @@
     button:disabled { opacity: 0.45; cursor: not-allowed; }
     button.primary {
       background: var(--accent);
-      color: #fff;
+      color: var(--on-accent);
       border-color: var(--accent);
     }
     button.primary:hover:not(:disabled) {
@@ -186,7 +191,7 @@
       <label>TZ <input type="number" id="tz" min="-12" max="14" step="1"></label>
       <button id="setTime" data-needs-connection disabled>Set to now</button>
       <button id="readTime" data-needs-connection disabled>Read</button>
-      <span class="v" id="deviceTime">—</span>
+      <span class="v" id="deviceTime" aria-live="polite">—</span>
     </div>
     <div class="row">
       <label><input type="radio" name="timeFormat" value="0" checked> 24h</label>
@@ -223,10 +228,10 @@
   <fieldset>
     <legend>Comfort</legend>
     <div class="row">
-      <label>Temp <input class="wide" type="number" id="comfortTempMin" min="-30" max="60" step="0.1">–<input class="wide" type="number" id="comfortTempMax" min="-30" max="60" step="0.1"> °C</label>
+      <label>Temp <input class="wide" type="number" id="comfortTempMin" aria-label="Comfort minimum temperature (°C)" min="-30" max="60" step="0.1">–<input class="wide" type="number" id="comfortTempMax" aria-label="Comfort maximum temperature (°C)" min="-30" max="60" step="0.1"> °C</label>
     </div>
     <div class="row">
-      <label>RH <input class="wide" type="number" id="comfortHumMin" min="0" max="100" step="1">–<input class="wide" type="number" id="comfortHumMax" min="0" max="100" step="1"> %</label>
+      <label>RH <input class="wide" type="number" id="comfortHumMin" aria-label="Comfort minimum humidity (%)" min="0" max="100" step="1">–<input class="wide" type="number" id="comfortHumMax" aria-label="Comfort maximum humidity (%)" min="0" max="100" step="1"> %</label>
       <button id="setComfort" data-needs-connection disabled>Apply</button>
       <button id="readComfort" data-needs-connection disabled>Read</button>
     </div>
@@ -252,7 +257,7 @@
     <legend>Log</legend>
     <details>
       <summary>Show log</summary>
-      <div id="log"></div>
+      <div id="log" role="log" aria-live="polite"></div>
     </details>
   </fieldset>
 
@@ -286,7 +291,7 @@ const ui = {
 let device = null;
 let service = null;
 const stream = { char: null, handler: null, active: false };
-const history = { char: null, handler: null, active: false, onStop: null };
+const historyRead = { char: null, handler: null, active: false, onStop: null };
 
 function log(msg, kind) {
   const line = document.createElement("div");
@@ -312,8 +317,8 @@ function refreshUI() {
   }
   ui.watchData.disabled = !connected || stream.active;
   ui.stopWatch.disabled = !stream.active;
-  ui.readHistory.disabled = !connected || history.active;
-  ui.stopHistory.disabled = !history.active;
+  ui.readHistory.disabled = !connected || historyRead.active;
+  ui.stopHistory.disabled = !historyRead.active;
 }
 
 const fmtTz = (tz) => `UTC${tz >= 0 ? "+" : ""}${tz}`;
@@ -376,19 +381,35 @@ async function refreshReadouts() {
   ]);
 }
 
-ui.connect.onclick = () => run("Connect", async () => {
-  log("Requesting device…");
-  device = await navigator.bluetooth.requestDevice({
-    filters: [{ namePrefix: "LYWSD02" }],
-    optionalServices: [SERVICE],
+ui.connect.onclick = async () => {
+  let picked;
+  try {
+    log("Requesting device…");
+    picked = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: "LYWSD02" }],
+      optionalServices: [SERVICE],
+    });
+  } catch (err) {
+    if (err.name === "NotFoundError") log("No device selected.");
+    else log(`Connect failed: ${err.message || err}`, "err");
+    return;
+  }
+  await run("Connect", async () => {
+    device = picked;
+    // Property (not addEventListener) so reconnecting the same device never stacks handlers.
+    device.ongattserverdisconnected = onDisconnected;
+    log(`Connecting to ${device.name}…`);
+    try {
+      service = await (await device.gatt.connect()).getPrimaryService(SERVICE);
+    } catch (err) {
+      if (device.gatt.connected) device.gatt.disconnect();
+      throw err;
+    }
+    refreshUI();
+    log("Connected.", "ok");
+    await refreshReadouts();
   });
-  device.addEventListener("gattserverdisconnected", onDisconnected);
-  log(`Connecting to ${device.name}…`);
-  service = await (await device.gatt.connect()).getPrimaryService(SERVICE);
-  refreshUI();
-  log("Connected.", "ok");
-  await refreshReadouts();
-});
+};
 
 ui.disconnect.onclick = () => {
   if (device?.gatt?.connected) device.gatt.disconnect();
@@ -397,7 +418,7 @@ ui.disconnect.onclick = () => {
 async function onDisconnected() {
   log("Disconnected.");
   await stopNotify(stream, "streaming", true);
-  await stopNotify(history, "history read", true);
+  await stopNotify(historyRead, "history read", true);
   device = service = null;
   refreshUI();
 }
@@ -441,8 +462,10 @@ async function readTimeState() {
   const tz = v.byteLength >= 5 ? v.getInt8(4) : 0;
   const fmt = v.byteLength >= 7 ? v.getUint8(6) : TIME_FORMAT.H24;
   setRadio("timeFormat", fmt === TIME_FORMAT.H12 ? TIME_FORMAT.H12 : TIME_FORMAT.H24);
-  $("deviceTime").textContent = `${new Date(ts * 1000).toLocaleString()} (${fmtTz(tz)}, ${timeFormatLabel(fmt)})`;
-  log(`Read time (${timeFormatLabel(fmt)}).`, "ok");
+  const drift = Math.round(ts - Date.now() / 1000);
+  const driftLabel = drift === 0 ? "in sync" : `${drift > 0 ? "+" : "−"}${Math.abs(drift)}s ${drift > 0 ? "ahead" : "behind"}`;
+  $("deviceTime").textContent = `${new Date(ts * 1000).toLocaleString()} (${fmtTz(tz)}, ${timeFormatLabel(fmt)}) · ${driftLabel}`;
+  log(`Read time (${timeFormatLabel(fmt)}); drift ${drift >= 0 ? "+" : ""}${drift}s (device − host).`, "ok");
 }
 
 const getRadio = (name) => parseInt(document.querySelector(`input[name="${name}"]:checked`).value, 10);
@@ -541,7 +564,13 @@ ui.watchData.onclick = () => run("Stream sensor", async () => {
     $("hum").textContent = hum;
   };
   stream.char.addEventListener("characteristicvaluechanged", stream.handler);
-  await stream.char.startNotifications();
+  try {
+    await stream.char.startNotifications();
+  } catch (err) {
+    stream.char.removeEventListener("characteristicvaluechanged", stream.handler);
+    stream.char = stream.handler = null;
+    throw err;
+  }
   stream.active = true;
   refreshUI();
   log("Streaming sensor data…", "ok");
@@ -550,7 +579,7 @@ ui.watchData.onclick = () => run("Stream sensor", async () => {
 ui.stopWatch.onclick = () => run("Stop", () => stopNotify(stream, "streaming"));
 
 ui.readHistory.onclick = () => run("Read history", async () => {
-  if (history.active) return;
+  if (historyRead.active) return;
   const start = parseInt($("historyStart").value, 10);
   const wanted = parseInt($("historyCount").value, 10);
   if (Number.isNaN(start) || start < 0) throw new Error("Start index is invalid");
@@ -559,9 +588,9 @@ ui.readHistory.onclick = () => run("Read history", async () => {
   const lines = ["index,time_utc,temp_a_c,hum_a,temp_b_c,hum_b"];
   $("historyOut").value = lines[0];
   let accepted = 0;
-  history.char = await getChar(CH_DATA_NOTIFY);
-  history.handler = (e) => {
-    if (!history.active) return;
+  historyRead.char = await getChar(CH_DATA_NOTIFY);
+  historyRead.handler = (e) => {
+    if (!historyRead.active) return;
     const v = e.target.value;
     if (v.byteLength < 14) {
       log(`Short history notification (${v.byteLength} bytes).`, "err");
@@ -574,26 +603,30 @@ ui.readHistory.onclick = () => run("Read history", async () => {
     }
     lines.push(`${r.index},${r.stamp},${r.tempA.toFixed(2)},${r.humA},${r.tempB.toFixed(2)},${r.humB}`);
     accepted += 1;
-    if (accepted >= wanted) stopNotify(history, "history read");
+    if (accepted >= wanted) stopNotify(historyRead, "history read");
   };
-  history.onStop = () => { $("historyOut").value = lines.join("\n"); };
-  history.char.addEventListener("characteristicvaluechanged", history.handler);
-  await history.char.startNotifications();
-  history.active = true;
+  historyRead.onStop = () => { $("historyOut").value = lines.join("\n"); };
+  historyRead.char.addEventListener("characteristicvaluechanged", historyRead.handler);
+  historyRead.active = true;
   refreshUI();
-
-  const buf = new ArrayBuffer(4);
-  new DataView(buf).setUint32(0, start, true);
-  await writeChar(CH_INDEX, buf);
+  try {
+    await historyRead.char.startNotifications();
+    const buf = new ArrayBuffer(4);
+    new DataView(buf).setUint32(0, start, true);
+    await writeChar(CH_INDEX, buf);
+  } catch (err) {
+    await stopNotify(historyRead, "history read", true);
+    throw err;
+  }
   log(`Reading ${wanted} history records from ${start}.`, "ok");
 });
 
-ui.stopHistory.onclick = () => run("Stop history", () => stopNotify(history, "history read"));
+ui.stopHistory.onclick = () => run("Stop history", () => stopNotify(historyRead, "history read"));
 
-$("tz").value = -new Date().getTimezoneOffset() / 60;
+$("tz").value = Math.trunc(-new Date().getTimezoneOffset() / 60);
 refreshUI();
 if (!navigator.bluetooth) {
-  log("Web Bluetooth API not available. Use Chrome on Linux, macOS, or Windows.", "err");
+  log("Web Bluetooth API not available. Use Chrome or Edge on macOS, Windows, ChromeOS, or Android (Linux needs chrome://flags/#enable-experimental-web-platform-features).", "err");
   ui.connect.disabled = true;
 }
 </script>

@@ -192,6 +192,17 @@ https://pvvx.github.io/ATC_MiThermometer/TelinkMiFlasher.html
 
 `lywsd.py mi-activate --yes` follows the same registration path and can generate a fresh bind key from the CLI. Activation changes the device bind state, so only run it when you intend to replace the current key.
 
+## Development
+
+Tests cover the offline parsing, packing, and MiBeacon decryption helpers. No BLE hardware is needed to run them.
+
+```sh
+uv run --with pytest --with cryptography pytest -q
+uvx ruff check . && uvx ruff format --check .
+```
+
+CI runs both on every push and pull request (`.github/workflows/ci.yml`).
+
 ## Risk Notes
 
 Safe, already used:
