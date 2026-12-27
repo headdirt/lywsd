@@ -19,7 +19,7 @@ class ActivationTests(unittest.IsolatedAsyncioTestCase):
         await session.handle("std", "00000101")
         public = bytes(range(64))
         for index, offset in enumerate(range(0, 64, 18), 1):
-            await session.handle("std", f"{index:02x}00" + public[offset:offset + 18].hex())
+            await session.handle("std", f"{index:02x}00" + public[offset : offset + 18].hex())
         session.derive.assert_called_once_with(b"\x04" + public, b"\x00test")
         self.assertEqual(session.state, ActivationState.DID_REQUEST)
         await session.handle("std", "00000101")
@@ -29,10 +29,8 @@ class ActivationTests(unittest.IsolatedAsyncioTestCase):
         session.send.assert_awaited_with(CH_FE95_AUTH, "13000000")
         await session.handle("auth", "13000000")
         self.assertTrue(session.complete)
-        self.assertIn((CH_FE95_STANDARD, "0100" + bytes(range(18)).hex()),
-                      [c.args for c in session.send.await_args_list])
-        self.assertIn((CH_FE95_STANDARD, "0200" + bytes(range(18, 23)).hex()),
-                      [c.args for c in session.send.await_args_list])
+        self.assertIn((CH_FE95_STANDARD, "0100" + bytes(range(18)).hex()), [c.args for c in session.send.await_args_list])
+        self.assertIn((CH_FE95_STANDARD, "0200" + bytes(range(18, 23)).hex()), [c.args for c in session.send.await_args_list])
 
     async def test_compact_key_response(self):
         session = self.session()

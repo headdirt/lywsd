@@ -11,10 +11,16 @@ import lywsd as cli
 class CliTests(unittest.TestCase):
     def test_invalid_arguments(self):
         parser = cli.build_parser()
-        for argv in [["history", "--count", "-1"], ["history", "--count", "0"],
-                     ["history", "--from-index", "-1"], ["history", "--from-index", "4294967296"],
-                     ["watch", "--seconds", "0"], ["watch", "--seconds", "-1"],
-                     ["scan", "--seconds", "nan"], ["adv", "--seconds", "inf"]]:
+        for argv in [
+            ["history", "--count", "-1"],
+            ["history", "--count", "0"],
+            ["history", "--from-index", "-1"],
+            ["history", "--from-index", "4294967296"],
+            ["watch", "--seconds", "0"],
+            ["watch", "--seconds", "-1"],
+            ["scan", "--seconds", "nan"],
+            ["adv", "--seconds", "inf"],
+        ]:
             with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
                 parser.parse_args(argv)
             self.assertEqual(error.exception.code, 2)
@@ -38,7 +44,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
 
     def test_clear_beacon_status(self):
-        info, payload, errors = cli.parse_mibeacon_payload(bytes.fromhex("4050422501024c0132"))
+        info, _payload, errors = cli.parse_mibeacon_payload(bytes.fromhex("4050422501024c0132"))
         self.assertEqual(info["status"], "clear")
         self.assertEqual(info["objects"][0].values, {"humidity": 50})
         self.assertFalse(errors)
@@ -46,13 +52,14 @@ class CliTests(unittest.TestCase):
     def test_authentication_status_does_not_depend_on_message(self):
         class BadTag(Exception):
             pass
+
         cipher = SimpleNamespace(decrypt=lambda *args: (_ for _ in ()).throw(BadTag()))
         with patch.object(cli, "AESCCM", return_value=cipher), patch.object(cli, "InvalidTag", BadTag):
-            info, payload, errors = cli.parse_mibeacon_payload(
-                bytes.fromhex("48504225010001020304050607"), mac=bytes(6), bindkey=bytes(16))
+            info, payload, _errors = cli.parse_mibeacon_payload(
+                bytes.fromhex("48504225010001020304050607"), mac=bytes(6), bindkey=bytes(16)
+            )
         self.assertEqual(info["status"], "authentication_failed")
         self.assertIsNone(payload)
-
 
     def test_clock_face_uses_clock_timezone(self):
         self.assertEqual(cli.clock_face(1700000000, -4), "2023-11-14 18:13:20 (UTC-4)")
@@ -75,7 +82,12 @@ class AsyncCliTests(unittest.IsolatedAsyncioTestCase):
                 device = SimpleNamespace(name=name)
                 if match(device, SimpleNamespace(local_name=local)):
                     return local
-        with patch.object(cli, "require_bleak"), patch.object(cli, "BleakScanner", SimpleNamespace(find_device_by_filter=find)), contextlib.redirect_stderr(io.StringIO()):
+
+        with (
+            patch.object(cli, "require_bleak"),
+            patch.object(cli, "BleakScanner", SimpleNamespace(find_device_by_filter=find)),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
             self.assertEqual(await cli.find_device("LYWSD02"), "LYWSD02MMC")
 
     async def test_notify_cleanup_on_body_failure(self):
@@ -86,8 +98,7 @@ class AsyncCliTests(unittest.IsolatedAsyncioTestCase):
         client.stop_notify.assert_awaited_once_with("one")
 
     async def test_second_subscription_failure_cleans_first(self):
-        client = SimpleNamespace(start_notify=AsyncMock(side_effect=[None, ValueError("setup failed")]),
-                                 stop_notify=AsyncMock())
+        client = SimpleNamespace(start_notify=AsyncMock(side_effect=[None, ValueError("setup failed")]), stop_notify=AsyncMock())
         with self.assertRaises(ValueError):
             async with cli.notify_session(client, "one", lambda *_: None), cli.notify_session(client, "two", lambda *_: None):
                 self.fail("body must not run")
@@ -106,7 +117,11 @@ class AsyncCliTests(unittest.IsolatedAsyncioTestCase):
         context.__aenter__.return_value = client
         context.__aexit__.return_value = False
         out = io.StringIO()
-        with patch.object(cli, "resolve_device", AsyncMock(return_value="device")), patch.object(cli, "BleakClient", return_value=context), contextlib.redirect_stdout(out):
+        with (
+            patch.object(cli, "resolve_device", AsyncMock(return_value="device")),
+            patch.object(cli, "BleakClient", return_value=context),
+            contextlib.redirect_stdout(out),
+        ):
             await cli.cmd_set_time(SimpleNamespace(tz=-5))
         return cli.parse_time_payload(bytes(state)), out.getvalue()
 
@@ -122,23 +137,32 @@ class AsyncCliTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_format_and_unit_report_ignored_writes(self):
         for command, args, uuid, old, new in [
-            (cli.cmd_set_time_format, SimpleNamespace(format="24"), cli.CH_TIME,
-             cli.pack_time_payload(1700000000, -5, 0, 0xAA), cli.pack_time_payload(1700000000, -5, 0, 0)),
+            (
+                cli.cmd_set_time_format,
+                SimpleNamespace(format="24"),
+                cli.CH_TIME,
+                cli.pack_time_payload(1700000000, -5, 0, 0xAA),
+                cli.pack_time_payload(1700000000, -5, 0, 0),
+            ),
             (cli.cmd_set_unit, SimpleNamespace(unit="C"), cli.CH_UNIT, b"\x01", b"\x00"),
         ]:
             for ignored in (False, True):
                 with self.subTest(command=command.__name__, ignored=ignored):
                     state = {uuid: old}
 
-                    async def write(target, data, response):
+                    async def write(target, data, response, state=state, ignored=ignored):
                         if not ignored:
                             state[target] = data
 
-                    client = SimpleNamespace(read_gatt_char=AsyncMock(side_effect=lambda u: state[u]), write_gatt_char=write)
+                    client = SimpleNamespace(read_gatt_char=AsyncMock(side_effect=state.__getitem__), write_gatt_char=write)
                     context = AsyncMock()
                     context.__aenter__.return_value = client
                     context.__aexit__.return_value = False
-                    with patch.object(cli, "resolve_device", AsyncMock(return_value="device")), patch.object(cli, "BleakClient", return_value=context), contextlib.redirect_stdout(io.StringIO()):
+                    with (
+                        patch.object(cli, "resolve_device", AsyncMock(return_value="device")),
+                        patch.object(cli, "BleakClient", return_value=context),
+                        contextlib.redirect_stdout(io.StringIO()),
+                    ):
                         if ignored:
                             with self.assertRaisesRegex(cli.CliError, "did not accept"):
                                 await command(args)
@@ -146,20 +170,41 @@ class AsyncCliTests(unittest.IsolatedAsyncioTestCase):
                             await command(args)
                             self.assertEqual(state[uuid], new)
 
+    def test_fractional_timezone_truncates_toward_zero(self):
+        for hours, expected in [(5.5, 5), (-3.5, -3), (-5, -5)]:
+            with self.subTest(hours=hours), patch.object(cli, "datetime") as fake:
+                fake.now.return_value.astimezone.return_value.utcoffset.return_value = timedelta(hours=hours)
+                self.assertEqual(cli.local_tz_offset_hours(), expected)
+
     async def test_summary_keeps_devices_separate(self):
         class Scanner:
             def __init__(self, callback):
                 self.callback = callback
+
             async def start(self):
                 for address, humidity in [("first", 30), ("second", 80)]:
-                    self.callback(SimpleNamespace(address=address, name="LYWSD02"), SimpleNamespace(
-                        local_name="LYWSD02", rssi=-40, manufacturer_data={}, service_uuids=[],
-                        service_data={cli.MIJIA_SERVICE: bytes.fromhex("4050422501024c01") + bytes([humidity])}))
+                    self.callback(
+                        SimpleNamespace(address=address, name="LYWSD02"),
+                        SimpleNamespace(
+                            local_name="LYWSD02",
+                            rssi=-40,
+                            manufacturer_data={},
+                            service_uuids=[],
+                            service_data={cli.MIJIA_SERVICE: bytes.fromhex("4050422501024c01") + bytes([humidity])},
+                        ),
+                    )
+
             async def stop(self):
                 pass
+
         args = cli.build_parser().parse_args(["adv", "--summary", "--seconds", "0.001"])
         out = io.StringIO()
-        with patch.object(cli, "require_bleak"), patch.object(cli, "BleakScanner", Scanner), contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        with (
+            patch.object(cli, "require_bleak"),
+            patch.object(cli, "BleakScanner", Scanner),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
             await cli.cmd_adv(args)
         self.assertIn("Device first:\nlatest 0x4c02: humidity=30.0%", out.getvalue())
         self.assertIn("Device second:\nlatest 0x4c02: humidity=80.0%", out.getvalue())

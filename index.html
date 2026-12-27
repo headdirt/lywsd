@@ -4,10 +4,14 @@
   <meta charset="utf-8">
   <title>LYWSD02 Tool</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Set time, units, and comfort range, and read sensor data from a Xiaomi LYWSD02MMC clock over Web Bluetooth.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:,">
   <style>
     :root {
       --accent: #0e7490;
       --accent-hover: #155e75;
+      --on-accent: #fff;
       --bg: #fff;
       --bg-soft: #f8fafc;
       --border: #e2e8f0;
@@ -21,6 +25,7 @@
       :root {
         --accent: #22d3ee;
         --accent-hover: #67e8f9;
+        --on-accent: #0f172a;
         --bg: #0f172a;
         --bg-soft: #1e293b;
         --border: #334155;
@@ -110,7 +115,7 @@
     button:disabled { opacity: 0.45; cursor: not-allowed; }
     button.primary {
       background: var(--accent);
-      color: #fff;
+      color: var(--on-accent);
       border-color: var(--accent);
     }
     button.primary:hover:not(:disabled) {
@@ -186,7 +191,7 @@
       <label>TZ <input type="number" id="tz" min="-12" max="14" step="1"></label>
       <button id="setTime" data-needs-connection disabled>Set to now</button>
       <button id="readTime" data-needs-connection disabled>Read</button>
-      <span class="v" id="deviceTime">—</span>
+      <span class="v" id="deviceTime" aria-live="polite">—</span>
     </div>
     <div class="row">
       <label><input type="radio" name="timeFormat" value="0" checked> 24h</label>
@@ -223,10 +228,10 @@
   <fieldset>
     <legend>Comfort</legend>
     <div class="row">
-      <label>Temp <input class="wide" type="number" id="comfortTempMin" min="-30" max="60" step="0.1">–<input class="wide" type="number" id="comfortTempMax" min="-30" max="60" step="0.1"> °C</label>
+      <label>Temp <input class="wide" type="number" id="comfortTempMin" aria-label="Comfort minimum temperature (°C)" min="-30" max="60" step="0.1">–<input class="wide" type="number" id="comfortTempMax" aria-label="Comfort maximum temperature (°C)" min="-30" max="60" step="0.1"> °C</label>
     </div>
     <div class="row">
-      <label>RH <input class="wide" type="number" id="comfortHumMin" min="0" max="100" step="1">–<input class="wide" type="number" id="comfortHumMax" min="0" max="100" step="1"> %</label>
+      <label>RH <input class="wide" type="number" id="comfortHumMin" aria-label="Comfort minimum humidity (%)" min="0" max="100" step="1">–<input class="wide" type="number" id="comfortHumMax" aria-label="Comfort maximum humidity (%)" min="0" max="100" step="1"> %</label>
       <button id="setComfort" data-needs-connection disabled>Apply</button>
       <button id="readComfort" data-needs-connection disabled>Read</button>
     </div>
@@ -252,7 +257,7 @@
     <legend>Log</legend>
     <details>
       <summary>Show log</summary>
-      <div id="log"></div>
+      <div id="log" role="log" aria-live="polite"></div>
     </details>
   </fieldset>
 

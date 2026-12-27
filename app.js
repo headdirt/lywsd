@@ -109,6 +109,10 @@ ui.connect.onclick = () => run("Connect", async () => {
     log("Connected.", "ok");
     await refreshReadouts();
   } catch (error) {
+    if (!selected && error.name === "NotFoundError") {
+      log("No device selected.");
+      return;
+    }
     if (selected) {
       selected.removeEventListener("gattserverdisconnected", onDisconnected);
       if (selected.gatt.connected) selected.gatt.disconnect();
@@ -167,7 +171,9 @@ $("readTime").onclick = () => run("Read time", async () => {
 
 function showDeviceTime({ timestamp: ts, timezone: tz, format: fmt }) {
   const warning = timezoneWarning(tz);
-  $("deviceTime").textContent = `${clockFace(ts, tz)}, ${timeFormatLabel(fmt)}${warning ? ` — ${warning}` : ""}`;
+  const drift = Math.round(ts - Date.now() / 1000);
+  const driftLabel = drift === 0 ? "in sync" : `${Math.abs(drift)}s ${drift > 0 ? "ahead" : "behind"}`;
+  $("deviceTime").textContent = `${clockFace(ts, tz)}, ${timeFormatLabel(fmt)} · ${driftLabel}${warning ? ` — ${warning}` : ""}`;
   if (warning) log(warning);
 }
 
@@ -322,9 +328,9 @@ ui.readHistory.onclick = () => run("Read history", async () => {
 
 ui.stopHistory.onclick = () => run("Stop history", () => stopNotify(history, "history read"));
 
-$("tz").value = -new Date().getTimezoneOffset() / 60;
+$("tz").value = Math.trunc(-new Date().getTimezoneOffset() / 60);
 refreshUI();
 if (!navigator.bluetooth) {
-  log("Web Bluetooth API not available. Use Chrome on Linux, macOS, or Windows.", "err");
+  log("Web Bluetooth API not available. Use Chrome or Edge on macOS, Windows, ChromeOS, or Android (Linux needs chrome://flags/#enable-experimental-web-platform-features).", "err");
   ui.connect.disabled = true;
 }

@@ -21,6 +21,7 @@ Usage:
     uv run lywsd.py comfort    [--address AA:BB:..]  [--temp-min C] [--temp-max C] [--hum-min N] [--hum-max N]
     uv run lywsd.py mi-activate --yes  [--address AA:BB:..]
     uv run lywsd.py watch      [--address AA:BB:..]  [--seconds N]
+    uv run lywsd.py probe      [--address AA:BB:..]  [--name LYWSD02]
 
 If --address is omitted, the script scans and picks the first device whose
 name starts with --name (default: LYWSD02).
@@ -50,11 +51,12 @@ except ImportError:
     class BleakError(Exception):
         """Placeholder when the optional BLE dependency is unavailable."""
 
+
 try:
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.ciphers.aead import AESCCM
     from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.ciphers.aead import AESCCM
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 except ImportError:
     AESCCM = None
@@ -62,39 +64,38 @@ except ImportError:
     ec = hashes = HKDF = serialization = None
 
 from protocol import (
-    SERVICE,
-    CH_TIME,
-    CH_DATA_COUNT,
-    CH_INDEX,
-    CH_DATA_READ,
-    CH_DATA_NOTIFY,
-    CH_UNIT,
     CH_BATT,
-    CH_DATA,
     CH_COMFORT,
-    UNIT_C,
-    UNIT_F,
-    TIME_FORMAT_24,
-    TIME_FORMAT_12,
-    TIME_FORMAT_LABELS,
-    MIJIA_DESCRIPTOR,
-    DEFAULT_NAME_PREFIX,
-    MIJIA_SERVICE,
+    CH_DATA,
+    CH_DATA_COUNT,
+    CH_DATA_NOTIFY,
+    CH_DATA_READ,
     CH_FE95_AUTH,
     CH_FE95_STANDARD,
+    CH_INDEX,
+    CH_TIME,
+    CH_UNIT,
+    DEFAULT_NAME_PREFIX,
     DEVICE_INFO_CHARS,
-    MIJIA_CHARS,
     HISTORY_STRUCT,
-    parse_time_payload,
-    pack_time_payload,
-    pack_set_time_payload,
-    parse_sensor,
-    parse_history_record,
-    parse_history_count,
-    parse_comfort,
+    MIJIA_CHARS,
+    MIJIA_DESCRIPTOR,
+    MIJIA_SERVICE,
+    SERVICE,
+    TIME_FORMAT_12,
+    TIME_FORMAT_24,
+    TIME_FORMAT_LABELS,
+    UNIT_C,
+    UNIT_F,
     pack_comfort,
+    pack_set_time_payload,
+    pack_time_payload,
+    parse_comfort,
+    parse_history_count,
+    parse_history_record,
+    parse_sensor,
+    parse_time_payload,
 )
-
 
 SCAN_TIMEOUT = 45.0  # the clock can go half a minute between adverts that reach the host
 SET_TIME_TOLERANCE = 3  # seconds allowed between host and clock when verifying set-time
@@ -145,10 +146,8 @@ class XiaomiObject(NamedTuple):
 
 
 def format_object(values: dict[str, float | int]) -> str:
-    formats = {"temperature": (".1f", "C"), "humidity": (".1f", "%"),
-               "battery": ("d", "%"), "voltage": ("d", "mV")}
-    return " ".join(f"{name}={format(value, formats[name][0])}{formats[name][1]}"
-                    for name, value in values.items())
+    formats = {"temperature": (".1f", "C"), "humidity": (".1f", "%"), "battery": ("d", "%"), "voltage": ("d", "mV")}
+    return " ".join(f"{name}={format(value, formats[name][0])}{formats[name][1]}" for name, value in values.items())
 
 
 def parse_xiaomi_objects(payload: bytes) -> tuple[list[XiaomiObject], list[str]]:
@@ -157,7 +156,7 @@ def parse_xiaomi_objects(payload: bytes) -> tuple[list[XiaomiObject], list[str]]
     pos = 0
     while pos + 3 <= len(payload):
         obj_type, obj_len = struct.unpack_from("<HB", payload, pos)
-        value = payload[pos + 3:pos + 3 + obj_len]
+        value = payload[pos + 3 : pos + 3 + obj_len]
         if len(value) != obj_len:
             errors.append(f"object 0x{obj_type:04x}: truncated len={obj_len} raw={fmt_bytes(value)}")
             return objects, errors
@@ -327,8 +326,7 @@ def describe_mibeacon_info(info: dict, payload: bytes | None, warnings: list[str
     if payload is not None:
         label = "decrypted_payload" if flags["encrypted"] else "payload"
         out.append(f"{label}: {fmt_bytes(payload)}")
-        out.extend(f"  object 0x{obj.type:04x}: {format_object(obj.values) or fmt_bytes(obj.raw)}"
-                   for obj in info["objects"])
+        out.extend(f"  object 0x{obj.type:04x}: {format_object(obj.values) or fmt_bytes(obj.raw)}" for obj in info["objects"])
     out.extend(warnings)
     return out
 
@@ -382,10 +380,7 @@ def decode_mijia_value(uuid: str, data: bytes) -> str | None:
             return f"index={struct.unpack_from('<I', data)[0]}"
         if uuid in (CH_DATA_READ, CH_DATA_NOTIFY) and len(data) >= HISTORY_STRUCT.size:
             idx, stamp, temp_a, hum_a, temp_b, hum_b = parse_history_record(data)
-            return (
-                f"index={idx}, time={stamp.isoformat()}, "
-                f"sample_a={temp_a:.2f}C/{hum_a}%, sample_b={temp_b:.2f}C/{hum_b}%"
-            )
+            return f"index={idx}, time={stamp.isoformat()}, sample_a={temp_a:.2f}C/{hum_a}%, sample_b={temp_b:.2f}C/{hum_b}%"
         if uuid == CH_UNIT and len(data) >= 1:
             return f"degrees_{'F' if data[0] == UNIT_F else 'C'} (raw=0x{data[0]:02x})"
         if uuid == CH_DATA and len(data) >= 3:
@@ -405,11 +400,9 @@ def decode_mijia_value(uuid: str, data: bytes) -> str | None:
 
 
 def local_tz_offset_hours() -> int:
+    # The device only stores whole hours; truncate toward zero (matches app.js).
     offset = datetime.now().astimezone().utcoffset()
-    seconds = offset.total_seconds() if offset else 0
-    if seconds % 3600:
-        raise CliError("device timezone uses whole hours; supply an explicit --tz offset")
-    return int(seconds / 3600)
+    return int(offset.total_seconds() / 3600) if offset else 0
 
 
 def clock_face(ts: int, tz: int) -> str:
@@ -432,7 +425,8 @@ async def find_device(name_prefix: str, timeout: float = SCAN_TIMEOUT):
     require_bleak()
     print(f"Scanning for '{name_prefix}…' (up to {timeout:.0f}s)…", file=sys.stderr)
     return await BleakScanner.find_device_by_filter(
-        lambda d, adv: (adv.local_name or d.name or "").startswith(name_prefix), timeout=timeout)
+        lambda d, adv: (adv.local_name or d.name or "").startswith(name_prefix), timeout=timeout
+    )
 
 
 async def resolve_device(args):
@@ -556,11 +550,10 @@ async def cmd_decode_adv(args):
 async def cmd_info(args):
     device = await resolve_device(args)
     async with BleakClient(device) as client:
-        time_raw, unit_raw, batt_raw = await asyncio.gather(
-            client.read_gatt_char(CH_TIME),
-            client.read_gatt_char(CH_UNIT),
-            client.read_gatt_char(CH_BATT),
-        )
+        # Read sequentially: some backends (e.g. BlueZ) reject concurrent GATT operations.
+        time_raw = await client.read_gatt_char(CH_TIME)
+        unit_raw = await client.read_gatt_char(CH_UNIT)
+        batt_raw = await client.read_gatt_char(CH_BATT)
 
         ts, tz, _, _ = parse_time_payload(bytes(time_raw))
         unit = "F" if unit_raw[0] == UNIT_F else "C"
@@ -673,7 +666,10 @@ async def cmd_comfort(args):
         new_temp_max = temp_max if args.temp_max is None else args.temp_max
         new_hum_min = hum_min if args.hum_min is None else args.hum_min
         new_hum_max = hum_max if args.hum_max is None else args.hum_max
-        payload = pack_comfort(new_temp_min, new_temp_max, new_hum_min, new_hum_max)
+        try:
+            payload = pack_comfort(new_temp_min, new_temp_max, new_hum_min, new_hum_max)
+        except ValueError as e:
+            raise CliError(str(e)) from e
         await client.write_gatt_char(CH_COMFORT, payload, response=True)
         updated = bytes(await client.read_gatt_char(CH_COMFORT))
         upd_temp_min, upd_temp_max, upd_hum_min, upd_hum_max = parse_comfort(updated)
@@ -703,8 +699,10 @@ async def cmd_mi_activate(args):
             await client.write_gatt_char(uuid, bytes.fromhex(value), response=False)
 
         session = ActivationSession(
-            own_public, random_mi_device_id(),
-            lambda public, did: derive_mi_activation(private_key, public, did), send,
+            own_public,
+            random_mi_device_id(),
+            lambda public, did: derive_mi_activation(private_key, public, did),
+            send,
         )
 
         def auth_cb(_handle, data):
@@ -828,7 +826,8 @@ async def cmd_history(args):
         received = 0
         accepted = 0
         done = asyncio.Event()
-        csv_file = open(args.csv, "w", newline="") if args.csv else None
+        stack = contextlib.ExitStack()
+        csv_file = stack.enter_context(open(args.csv, "w", newline="")) if args.csv else None  # noqa: ASYNC230, SIM115
         writer = csv.writer(csv_file) if csv_file else None
 
         print(f"Data Count raw: {fmt_bytes(counts_raw)}")
@@ -858,7 +857,7 @@ async def cmd_history(args):
             if wanted and accepted >= wanted:
                 done.set()
 
-        try:
+        with stack:
             async with notify_session(client, CH_DATA_NOTIFY, cb):
                 await client.write_gatt_char(CH_INDEX, struct.pack("<I", start_index), response=True)
                 try:
@@ -866,9 +865,6 @@ async def cmd_history(args):
                 except asyncio.TimeoutError:
                     if received == 0:
                         print("# no history notifications before timeout")
-        finally:
-            if csv_file:
-                csv_file.close()
 
 
 async def cmd_watch(args):
@@ -883,13 +879,12 @@ async def cmd_watch(args):
         ts = datetime.now().strftime("%H:%M:%S")
         print(f"[{ts}] {temp:6.2f} °C   {hum:3d}%")
 
-    async with BleakClient(device) as client:
-        async with notify_session(client, CH_DATA, cb):
-            if args.seconds:
-                await asyncio.sleep(args.seconds)
-            else:
-                print("Streaming. Ctrl-C to stop.", file=sys.stderr)
-                await asyncio.Event().wait()
+    async with BleakClient(device) as client, notify_session(client, CH_DATA, cb):
+        if args.seconds:
+            await asyncio.sleep(args.seconds)
+        else:
+            print("Streaming. Ctrl-C to stop.", file=sys.stderr)
+            await asyncio.Event().wait()
 
 
 def positive_seconds(value: str) -> float:
@@ -908,7 +903,7 @@ def positive_count(value: str) -> int:
 
 def history_index(value: str) -> int:
     index = int(value)
-    if not 0 <= index <= 0xffffffff:
+    if not 0 <= index <= 0xFFFFFFFF:
         raise argparse.ArgumentTypeError("index must be within 0..4294967295")
     return index
 

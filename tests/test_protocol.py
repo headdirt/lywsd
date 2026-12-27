@@ -1,6 +1,6 @@
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 import protocol as p
 
@@ -38,14 +38,18 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(p.parse_history_count(bytes.fromhex(f["hex"])), (f["readIndex"], f["latestIndex"]))
 
     def test_every_truncated_length(self):
-        for parser, size in [(p.parse_time_payload, 4), (p.parse_sensor, 3),
-                             (p.parse_comfort, 6), (p.parse_history_record, 14), (p.parse_history_count, 8)]:
+        for parser, size in [
+            (p.parse_time_payload, 4),
+            (p.parse_sensor, 3),
+            (p.parse_comfort, 6),
+            (p.parse_history_record, 14),
+            (p.parse_history_count, 8),
+        ]:
             for length in range(size):
                 with self.subTest(parser=parser.__name__, length=length), self.assertRaises(ValueError):
                     parser(bytes(length))
 
     def test_invalid_comfort(self):
-        for args in [(30, 20, 0, 100), (-31, 20, 0, 100), (0, 61, 0, 100),
-                     (0, 20, 101, 100), (0, 20, 0, 101), (float("nan"), 20, 0, 100)]:
+        for args in [(30, 20, 0, 100), (-31, 20, 0, 100), (0, 61, 0, 100), (0, 20, 101, 100), (0, 20, 0, 101), (float("nan"), 20, 0, 100)]:
             with self.subTest(args=args), self.assertRaises(ValueError):
                 p.pack_comfort(*args)

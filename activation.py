@@ -43,7 +43,7 @@ class ActivationSession:
 
     async def send_chunks(self, payload):
         for index, offset in enumerate(range(0, len(payload), 18), start=1):
-            await self.send(CH_FE95_STANDARD, f"{index:02x}00" + payload[offset:offset + 18].hex())
+            await self.send(CH_FE95_STANDARD, f"{index:02x}00" + payload[offset : offset + 18].hex())
 
     async def accept_public_key(self, acknowledgement):
         if len(self.device_public) != 65:

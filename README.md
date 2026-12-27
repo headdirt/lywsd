@@ -235,20 +235,23 @@ Run the hardware-free checks from the repository root with Python 3.10+ and a
 Node.js version supporting the built-in test runner:
 
 ```sh
-python3 -B -m unittest discover -s tests -v
+uv run --with pytest --with cryptography pytest -q
 node --test tests/browser.test.cjs
+uvx ruff check . && uvx ruff format --check .
 ```
+
+CI runs all of these on pushes to `main` and on pull requests (`.github/workflows/ci.yml`).
 
 These tests use `tests/payloads.json` in both languages and simulate BLE failures,
 activation transcripts, and multiple advertising devices. They do not require
-Bleak or cryptography and do not access or rebind a physical device. Device testing
+Bleak and do not access or rebind a physical device. Device testing
 is still needed to verify firmware and Bluetooth transport behavior.
 
 Both interfaces default history reads to the device's read index. CLI counts and
 explicit durations must be positive; omit `watch --seconds` to stream until
 interrupted. Timezone offsets must use whole hours, as required by the device
-payload. If the system timezone has a fractional offset, provide an explicit
-`--tz` value.
+payload. Fractional system offsets are truncated toward zero; pass `--tz` to
+choose a different hour.
 
 Commands wait up to 45 seconds for the clock to advertise and continue as soon as
 it appears. Time readouts show what is on the clock's screen and flag a timezone

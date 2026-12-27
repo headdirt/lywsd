@@ -242,3 +242,13 @@ test("time format and unit report ignored writes", async () => {
     }
   }
 });
+
+test("cancelling the device chooser is not an error", async () => {
+  const app = appContext();
+  app.ctx.navigator.bluetooth.requestDevice = async () => { throw Object.assign(new Error("cancelled"), {name:"NotFoundError"}); };
+  await app.run("ui.connect.onclick()");
+  const line = app.elements.get("log").children.at(-1);
+  assert.match(line.textContent, /No device selected/);
+  assert.notEqual(line.className, "err");
+  assert.equal(app.run("connecting"), false);
+});

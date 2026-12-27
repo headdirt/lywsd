@@ -1,0 +1,5 @@
+target-version = "py310"
+line-length = 140
+
+[lint]
+select = ["E", "F", "W", "B", "UP", "SIM", "ASYNC", "RUF", "I"]

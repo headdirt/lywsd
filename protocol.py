@@ -150,7 +150,6 @@ def pack_comfort(temp_min: float, temp_max: float, hum_min: int, hum_max: int) -
     return struct.pack("<hhBB", round(temp_max * 100), round(temp_min * 100), hum_max, hum_min)
 
 
-
 def parse_history_count(data: bytes) -> HistoryCount:
     require_length(data, 8, "history count")
     return HistoryCount(*struct.unpack_from("<II", data))
