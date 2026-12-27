@@ -102,7 +102,7 @@ ebe0ccb0-7a0a-4b0c-8a1a-6ff2997da3a6
 
 | UUID suffix | Name | Access | Payload |
 | --- | --- | --- | --- |
-| `ccb7` | Time | read/write | `<uint32 unix_time><int8 tz><uint8 reserved><uint8 time_format>` |
+| `ccb7` | Time | read/write | `<uint32 unix_time><int8 tz><uint8 reserved><uint8 time_format>` (see below for writes) |
 | `ccb9` | Data Count | read | `<uint32 index_a><uint32 index_b>` |
 | `ccba` | Index | read/write | `<uint32 start_index>` |
 | `ccbb` | Data Read | read | history record |
@@ -111,6 +111,10 @@ ebe0ccb0-7a0a-4b0c-8a1a-6ff2997da3a6
 | `ccc1` | Temperature and Humidity | read/notify | `<int16 temp_c_x100><uint8 rh>[<uint16 vbat_mv>]` |
 | `ccc4` | Batt | read | one byte percent, often stuck near `100` |
 | `ccd7` | comfortable temp and humi | read/write | comfort range |
+
+Writing time: send only the first 5 bytes (`<uint32 unix_time><int8 tz>`) to set
+the clock. The firmware accepts a 7-byte write without error but ignores its time
+and timezone, so that form is used only to change the time format.
 
 Time format:
 
@@ -212,3 +216,41 @@ Avoid casually:
 - `debug log enable`.
 - `debug write fake time`.
 - `FE95` auth/spec writes unless you intend to rebind the device.
+
+## Development
+
+Keep the Python modules together when running `uv run lywsd.py ...`. The browser
+page uses plain scripts alongside `index.html`; serve or copy all four browser
+files together. Neither interface needs a build step.
+
+- `lywsd.py`: CLI commands, BLE transport, and MiBeacon decoding/rendering.
+- `protocol.py`: UUIDs, named payload records, and binary codecs without BLE dependencies.
+- `activation.py`: Mi registration state machine with injectable transport and key derivation.
+- `index.html`: browser markup and styles.
+- `protocol.js`: browser payload codecs.
+- `subscriptions.js`: notification setup, cancellation, and cleanup.
+- `app.js`: browser controls and device operations.
+
+Run the hardware-free checks from the repository root with Python 3.10+ and a
+Node.js version supporting the built-in test runner:
+
+```sh
+python3 -B -m unittest discover -s tests -v
+node --test tests/browser.test.cjs
+```
+
+These tests use `tests/payloads.json` in both languages and simulate BLE failures,
+activation transcripts, and multiple advertising devices. They do not require
+Bleak or cryptography and do not access or rebind a physical device. Device testing
+is still needed to verify firmware and Bluetooth transport behavior.
+
+Both interfaces default history reads to the device's read index. CLI counts and
+explicit durations must be positive; omit `watch --seconds` to stream until
+interrupted. Timezone offsets must use whole hours, as required by the device
+payload. If the system timezone has a fractional offset, provide an explicit
+`--tz` value.
+
+Commands wait up to 45 seconds for the clock to advertise and continue as soon as
+it appears. Time readouts show what is on the clock's screen and flag a timezone
+that differs from the computer's. Setting the time, time format, or unit reads the
+value back and reports an error if it did not take effect.

@@ -1,0 +1,20 @@
+{
+  "time": [
+    {"hex": "00f15365fc7faa", "timestamp": 1700000000, "timezone": -4, "reserved": 127, "format": 170},
+    {"hex": "00000000", "timestamp": 0, "timezone": 0, "reserved": 0, "format": 0},
+    {"hex": "00f153650e", "timestamp": 1700000000, "timezone": 14, "reserved": 0, "format": 0},
+    {"hex": "00f153650e12", "timestamp": 1700000000, "timezone": 14, "reserved": 18, "format": 0}
+  ],
+  "sensor": [
+    {"hex": "c40932000c", "temp": 25, "hum": 50},
+    {"hex": "0cfe63", "temp": -5, "hum": 99}
+  ],
+  "comfort": [
+    {"hex": "8c0a6c075514", "tempMin": 19, "tempMax": 27, "humMin": 20, "humMax": 85},
+    {"hex": "701790f86400", "tempMin": -19.04, "tempMax": 60, "humMin": 0, "humMax": 100}
+  ],
+  "history": [
+    {"hex": "2a00000000f15365ceff3cc80050", "index": 42, "timestamp": 1700000000, "tempA": -5, "humA": 60, "tempB": 20, "humB": 80}
+  ],
+  "counts": {"hex": "2a00000064000000", "readIndex": 42, "latestIndex": 100}
+}
